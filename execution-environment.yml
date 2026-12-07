@@ -2,28 +2,35 @@
 version: 3
 images:
   base_image:
-    name: quay.io/centos/centos:stream9
+    name: quay.io/centos/centos:stream10
 dependencies:
   ansible_core:
-    # A minimum of 2.15 is required to get ansible-inventory --limit option
-    package_pip: ansible-core==2.19.0
+    # ansible-core 2.22 requires Python >= 3.13 on the controller
+    package_pip: ansible-core==2.22.1
   ansible_runner:
-    package_pip: ansible-runner>=2.4.1
+    package_pip: ansible-runner>=2.4.3
   python_interpreter:
-    package_system: python3.12
-    python_path: "/usr/bin/python3.12"
+    # python3.14 is in the Stream 10 AppStream repo; the platform python is 3.12
+    package_system: python3.14
+    python_path: "/usr/bin/python3.14"
   galaxy: |
     ---
     collections:
       - name: awx.awx
       - name: amazon.aws
       - name: ansible.posix
-      - name: community.general
-      - name: community.docker
+      - name: ansible.utils
+      - name: ansible.windows
       - name: community.aws
+      - name: community.crypto
+      - name: community.docker
+      - name: community.general
+      - name: community.windows
+      - name: containers.podman
+      - name: netbox.netbox
   system: |
     git-core [platform:rpm]
-    python3.12-devel [platform:rpm compile]
+    python3.14-devel [platform:rpm compile]
     libcurl-devel [platform:rpm compile]
     krb5-devel [platform:rpm compile]
     krb5-workstation [platform:rpm]
@@ -32,6 +39,7 @@ dependencies:
     git-lfs [platform:rpm]
     sshpass [platform:rpm]
     rsync [platform:rpm]
+    diffutils [platform:rpm]
     epel-release [platform:rpm]
     python-unversioned-command [platform:rpm]
     unzip [platform:rpm]
@@ -67,8 +75,14 @@ dependencies:
 additional_build_steps:
   append_base:
     - RUN $PYCMD -m pip install -U pip
-    - RUN unlink /usr/bin/python3 && ln -s /usr/bin/python3.12 /usr/bin/python3
+    # Register under /usr/local/bin, which precedes /usr/bin on PATH and holds no
+    # rpm-owned files. /usr/bin/python is owned by python-unversioned-command, so a
+    # dnf update there silently reverts the link; /usr/bin/python3 must stay on the
+    # platform interpreter because dnf4 runs '#!/usr/bin/python3 -s' against bindings
+    # that only exist under python3.12.
+    - RUN alternatives --install /usr/local/bin/python python /usr/bin/python3.14 314
+    - RUN alternatives --install /usr/local/bin/python3 python3 /usr/bin/python3.14 314
   append_final:
-    - COPY --from=quay.io/ansible/receptor:v1.5.7 /usr/bin/receptor /usr/bin/receptor
+    - COPY --from=quay.io/ansible/receptor:v1.6.11 /usr/bin/receptor /usr/bin/receptor
     - RUN mkdir -p /var/run/receptor
     - RUN git lfs install --system
